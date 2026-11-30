@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import QuizHeader from "./quiz/QuizHeader";
+import ParticipantCard from "./quiz/ParticipantCard";
+import TimerCard from "./quiz/TimerCard";
+import WelcomePanel from "./quiz/WelcomePanel";
+import SummaryPanel from "./quiz/SummaryPanel";
+import QuizQuestion from "./quiz/QuizQuestion";
 
 const RES_PATH = "/res/";
 const THEME_KEY = "react-quiz-theme";
@@ -14,32 +20,46 @@ function getSessionKey(datasetId, name) {
   return `react-quiz-progress:${datasetId}:${name.trim().toLocaleLowerCase()}`;
 }
 
-export default function App() {
+export default function QuizApp() {
+  // State quản lý dữ liệu bộ đề
   const [datasetIds, setDatasetIds] = useState(["1"]);
   const [datasetId, setDatasetId] = useState("1");
   const [questions, setQuestions] = useState({});
   const [answers, setAnswers] = useState({});
   const [reasons, setReasons] = useState({});
   const [questionIds, setQuestionIds] = useState([]);
+
+  // State quản lý phiên làm bài
   const [index, setIndex] = useState(0);
   const [progress, setProgress] = useState({});
   const [participantName, setParticipantName] = useState("");
   const [participantCollapsed, setParticipantCollapsed] = useState(false);
   const [activeSession, setActiveSession] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
-  const [theme, setTheme] = useState(() => (typeof window !== "undefined" ? window.localStorage.getItem(THEME_KEY) : null) || "light");
+
+  // State giao diện và đồng hồ
+  const [theme, setTheme] = useState("light");
   const [hours, setHours] = useState("0");
   const [minutes, setMinutes] = useState("30");
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+
+  // State tải dữ liệu
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Đọc theme sau khi component đã chạy trên trình duyệt
+  useEffect(() => {
+    const savedTheme = localStorage.getItem(THEME_KEY) || "light";
+    setTheme(savedTheme);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
 
+  // Đọc danh sách bộ đề từ manifest.json
   useEffect(() => {
     fetch(`${RES_PATH}manifest.json`)
       .then(checkJson)
@@ -52,8 +72,10 @@ export default function App() {
       .catch((e) => setError(e.message));
   }, []);
 
+  // Tải câu hỏi, đáp án và giải thích theo bộ đề được chọn
   useEffect(() => {
-    if (!datasetId) return;
+    if (!datasetId) return undefined;
+
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -67,12 +89,12 @@ export default function App() {
       fetch(`${RES_PATH}answer_${datasetId}.json`).then(checkJson),
       fetch(`${RES_PATH}resionable_${datasetId}.json`).then(checkJson),
     ])
-      .then(([q, a, r]) => {
+      .then(([questionData, answerData, reasonData]) => {
         if (cancelled) return;
-        setQuestions(q);
-        setAnswers(a);
-        setReasons(r);
-        setQuestionIds(Object.keys(q).sort((x, y) => Number(x) - Number(y)));
+        setQuestions(questionData);
+        setAnswers(answerData);
+        setReasons(reasonData);
+        setQuestionIds(Object.keys(questionData).sort((a, b) => Number(a) - Number(b)));
         setLoading(false);
       })
       .catch((e) => {
@@ -85,8 +107,10 @@ export default function App() {
     return () => { cancelled = true; };
   }, [datasetId]);
 
+  // Đồng hồ đếm ngược
   useEffect(() => {
     if (!timerRunning) return undefined;
+
     const interval = window.setInterval(() => {
       setRemainingSeconds((current) => {
         if (current <= 1) {
@@ -98,9 +122,11 @@ export default function App() {
         return current - 1;
       });
     }, 1000);
+
     return () => window.clearInterval(interval);
   }, [timerRunning]);
 
+  // Tự động lưu tiến độ theo tên và bộ đề
   useEffect(() => {
     if (!activeSession || !participantName.trim()) return;
     localStorage.setItem(
@@ -113,7 +139,10 @@ export default function App() {
   const currentQuestion = questionId ? questions[questionId] : null;
   const correctAnswers = questionId ? (answers[questionId] || []) : [];
   const currentReason = questionId ? (reasons[questionId] || {}) : {};
-  const currentRecord = questionId ? (progress[questionId] || { selected: [], submitted: false }) : { selected: [], submitted: false };
+  const currentRecord = questionId
+    ? (progress[questionId] || { selected: [], submitted: false })
+    : { selected: [], submitted: false };
+
   const selected = currentRecord.selected || [];
   const submitted = Boolean(currentRecord.submitted);
   const isMulti = ["multi", "mutil"].includes(String(currentQuestion?.type || "").toLowerCase());
@@ -128,14 +157,21 @@ export default function App() {
   const stats = useMemo(() => {
     let correct = 0;
     let wrong = 0;
+
     for (const id of questionIds) {
       const record = progress[id];
       if (!record?.submitted) continue;
+
       const chosen = [...(record.selected || [])].sort();
       const expected = [...(answers[id] || [])].sort();
-      if (chosen.length === expected.length && chosen.every((value, i) => value === expected[i])) correct += 1;
-      else wrong += 1;
+
+      if (chosen.length === expected.length && chosen.every((value, i) => value === expected[i])) {
+        correct += 1;
+      } else {
+        wrong += 1;
+      }
     }
+
     return { correct, wrong, unanswered: questionIds.length - correct - wrong };
   }, [progress, questionIds, answers]);
 
@@ -144,7 +180,9 @@ export default function App() {
       window.alert("Bạn hãy nhập tên trước khi bắt đầu.");
       return;
     }
+
     const saved = localStorage.getItem(getSessionKey(datasetId, participantName));
+
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
@@ -158,6 +196,7 @@ export default function App() {
       setProgress({});
       setIndex(0);
     }
+
     setShowSummary(false);
     setActiveSession(true);
   }
@@ -171,9 +210,11 @@ export default function App() {
 
   function choose(option) {
     if (submitted || !activeSession) return;
+
     const next = isMulti
-      ? (selected.includes(option) ? selected.filter((x) => x !== option) : [...selected, option])
+      ? (selected.includes(option) ? selected.filter((item) => item !== option) : [...selected, option])
       : [option];
+
     updateCurrent(next, false);
   }
 
@@ -183,33 +224,37 @@ export default function App() {
   }
 
   function nextQuestion() {
-    if (index < questionIds.length - 1) setIndex((i) => i + 1);
+    if (index < questionIds.length - 1) setIndex((current) => current + 1);
   }
 
   function skipQuestion() {
     setProgress((old) => ({
       ...old,
-      [questionId]: { ...(old[questionId] || { selected: [], submitted: false }), skipped: true },
+      [questionId]: {
+        ...(old[questionId] || { selected: [], submitted: false }),
+        skipped: true,
+      },
     }));
-    if (index < questionIds.length - 1) setIndex((i) => i + 1);
+
+    if (index < questionIds.length - 1) setIndex((current) => current + 1);
     else setShowSummary(true);
   }
 
   function startTimer() {
     const total = Math.max(0, Number(hours || 0) * 3600 + Number(minutes || 0) * 60);
+
     if (!total) {
       window.alert("Hãy nhập thời lượng lớn hơn 0.");
       return;
     }
+
     setRemainingSeconds(total);
     setTimerRunning(true);
   }
 
-  function formatTime(total) {
-    const h = Math.floor(total / 3600);
-    const m = Math.floor((total % 3600) / 60);
-    const s = total % 60;
-    return [h, m, s].map((n) => String(n).padStart(2, "0")).join(":");
+  function resetTimer() {
+    setTimerRunning(false);
+    setRemainingSeconds(0);
   }
 
   function restartSession() {
@@ -219,261 +264,98 @@ export default function App() {
     setActiveSession(true);
   }
 
-  if (loading) return <main className="shell"><div className="panel">Đang tải câu hỏi...</div></main>;
-  if (error) return <main className="shell"><div className="panel error">{error}<p>Kiểm tra tên file và đường dẫn trong thư mục public/res/.</p></div></main>;
-  if (!currentQuestion) return <main className="shell"><div className="panel">Không có câu hỏi trong bộ dữ liệu này.</div></main>;
+  if (loading) {
+    return <main className="shell"><div className="panel">Đang tải câu hỏi...</div></main>;
+  }
+
+  if (error) {
+    return (
+      <main className="shell">
+        <div className="panel error">
+          {error}
+          <p>Kiểm tra tên file và đường dẫn trong thư mục public/res/.</p>
+        </div>
+      </main>
+    );
+  }
+
+  if (!currentQuestion) {
+    return <main className="shell"><div className="panel">Không có câu hỏi trong bộ dữ liệu này.</div></main>;
+  }
 
   return (
     <main className="shell">
-      
-    <header className="topbar">
-      <div className="brand">
-        <div className="eyebrow">LEARNING / PRACTICE</div>
-        <h1>Quiz Practice</h1>
-        <p className="subheading">
-          Luyện tập trắc nghiệm và xem giải thích đáp án
-        </p>
-      </div>
+      <QuizHeader
+        theme={theme}
+        setTheme={setTheme}
+        datasetId={datasetId}
+        datasetIds={datasetIds}
+        setDatasetId={setDatasetId}
+      />
 
-      <div className="header-tools">
-        <button
-          className="theme-toggle"
-          onClick={() =>
-            setTheme((old) => old === "light" ? "dark" : "light")
-          }
-        >
-          {theme === "light" ? "🌙 Giao diện tối" : "☀️ Giao diện sáng"}
-        </button>
-
-        <label className="dataset">
-          Bộ câu hỏi
-          <select
-            value={datasetId}
-            onChange={(e) => setDatasetId(e.target.value)}
-          >
-            {datasetIds.map((id) => (
-              <option key={id} value={id}>
-                Đề {id}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-    </header>
-
-    {/* HAI THẺ NGƯỜI LÀM BÀI VÀ ĐỒNG HỒ */}
-    <div className="top-tools-grid">
-
-      {/* BÊN TRÁI: NGƯỜI LÀM BÀI */}
-      <section className="tool-card participant-card">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-            marginBottom: participantCollapsed ? 0 : "10px"
+      <div className="top-tools-grid">
+        <ParticipantCard
+          participantName={participantName}
+          setParticipantName={(value) => {
+            setParticipantName(value);
+            setActiveSession(false);
           }}
-        >
-          <h3 style={{ margin: 0 }}>
-            👤 Người làm bài
-            {participantCollapsed && participantName.trim() && (
-              <span style={{ fontWeight: 500, marginLeft: "6px" }}>
-                — {participantName}
-              </span>
-            )}
-          </h3>
+          participantCollapsed={participantCollapsed}
+          setParticipantCollapsed={setParticipantCollapsed}
+          activeSession={activeSession}
+          beginSession={beginSession}
+        />
 
-          <button
-            type="button"
-            className="small-button secondary"
-            onClick={() =>
-              setParticipantCollapsed((old) => !old)
-            }
-            aria-expanded={!participantCollapsed}
-            title={participantCollapsed ? "Mở rộng" : "Thu gọn"}
-            style={{
-              padding: "5px 10px",
-              fontSize: "11px",
-              whiteSpace: "nowrap"
-            }}
-          >
-            {participantCollapsed ? "▼ Mở" : "▲ Thu gọn"}
-          </button>
-        </div>
-
-        {!participantCollapsed && (
-          <>
-            <input
-              className="name-input"
-              value={participantName}
-              onChange={(e) => {
-                setParticipantName(e.target.value);
-                setActiveSession(false);
-              }}
-              placeholder="Nhập tên của bạn"
-            />
-
-            <button
-              className="small-button full"
-              onClick={beginSession}
-            >
-              {activeSession ? "Đang làm bài" : "Bắt đầu / Tiếp tục"}
-            </button>
-
-            {activeSession && (
-              <p className="saved-hint">
-                Tiến độ được lưu tự động trên trình duyệt này.
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
-      {/* BÊN PHẢI: ĐỒNG HỒ ĐẾM NGƯỢC */}
-      <section className="tool-card timer-card">
-        <h3>⏱ Đồng hồ đếm ngược</h3>
-
-        <div className="timer-inputs">
-          <label>
-            Giờ
-            <input
-              type="number"
-              min="0"
-              max="99"
-              value={hours}
-              disabled={timerRunning}
-              onChange={(e) => setHours(e.target.value)}
-            />
-          </label>
-
-          <label>
-            Phút
-            <input
-              type="number"
-              min="0"
-              max="59"
-              value={minutes}
-              disabled={timerRunning}
-              onChange={(e) => setMinutes(e.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="timer-display">
-          {formatTime(remainingSeconds)}
-        </div>
-
-        <div className="timer-actions">
-          {!timerRunning ? (
-            <button className="small-button" onClick={startTimer}>
-              Start / Restart
-            </button>
-          ) : (
-            <button
-              className="small-button"
-              onClick={() => setTimerRunning(false)}
-            >
-              Pause
-            </button>
-          )}
-
-          <button
-            className="small-button secondary"
-            onClick={() => {
-              setTimerRunning(false);
-              setRemainingSeconds(0);
-            }}
-          >
-            Reset
-          </button>
-        </div>
-      </section>
-
-    </div>
-
+        <TimerCard
+          hours={hours}
+          setHours={setHours}
+          minutes={minutes}
+          setMinutes={setMinutes}
+          remainingSeconds={remainingSeconds}
+          timerRunning={timerRunning}
+          startTimer={startTimer}
+          setTimerRunning={setTimerRunning}
+          resetTimer={resetTimer}
+        />
+      </div>
 
       {!activeSession ? (
-        <section className="panel welcome-panel">
-          <h2>Sẵn sàng bắt đầu?</h2>
-          <p>Nhập tên ở khung bên phải, sau đó chọn <strong>Bắt đầu / Tiếp tục</strong>. Hệ thống sẽ tự lưu câu trả lời theo tên và bộ đề.</p>
-        </section>
+        <WelcomePanel />
       ) : showSummary ? (
-        <section className="panel summary-panel">
-          <div className="eyebrow">SESSION SUMMARY</div>
-          <h2>Kết quả của {participantName}</h2>
-          <p className="subheading">Bộ đề {datasetId} · {questionIds.length} câu hỏi</p>
-          <div className="summary-stats">
-            <div className="stat correct-stat"><strong>{stats.correct}</strong><span>Đúng</span></div>
-            <div className="stat wrong-stat"><strong>{stats.wrong}</strong><span>Sai</span></div>
-            <div className="stat pending-stat"><strong>{stats.unanswered}</strong><span>Chưa trả lời / bỏ qua</span></div>
-          </div>
-          <p className="summary-note">Các câu bỏ qua vẫn được tính là chưa trả lời. Bạn có thể quay lại làm tiếp để cập nhật kết quả.</p>
-          <div className="summary-actions">
-            <button className="primary" onClick={() => { const first = questionIds.findIndex((id) => !progress[id]?.submitted); setIndex(first < 0 ? 0 : first); setShowSummary(false); }}>Quay lại câu chưa làm</button>
-            <button className="secondary-button" onClick={restartSession}>Làm lại từ đầu</button>
-          </div>
-        </section>
+        <SummaryPanel
+          participantName={participantName}
+          datasetId={datasetId}
+          questionCount={questionIds.length}
+          stats={stats}
+          progress={progress}
+          questionIds={questionIds}
+          setIndex={setIndex}
+          setShowSummary={setShowSummary}
+          restartSession={restartSession}
+        />
       ) : (
-        <section className="panel quiz-panel">
-          <div className="session-line"><span>Thí sinh: <strong>{participantName}</strong></span><span>Đã trả lời: {stats.correct + stats.wrong}/{questionIds.length}</span></div>
-          <div className="question-nav" aria-label="Điều hướng câu hỏi">
-            {questionIds.map((id, i) => {
-              const record = progress[id];
-              const status = record?.submitted ? "done" : record?.skipped ? "skipped" : record?.selected?.length ? "selected" : "pending";
-              return <button key={id} className={`nav-dot ${status} ${i === index ? "current" : ""}`} onClick={() => setIndex(i)} title={`Câu ${i + 1}`}>{i + 1}</button>;
-            })}
-          </div>
-          <div className="question-meta">
-            <span className="pill">Câu {index + 1} / {questionIds.length}</span>
-            <span className="type-label">{isMulti ? "Chọn nhiều đáp án" : "Chọn một đáp án"}</span>
-          </div>
-          <div className="progress"><span style={{ width: `${((index + 1) / questionIds.length) * 100}%` }} /></div>
-          <h2 className="question">{currentQuestion.question}</h2>
-          <div className="options">
-            {Object.entries(currentQuestion).filter(([key]) => /^[A-Z]$/.test(key)).map(([key, value]) => {
-              const checked = selected.includes(key);
-              const correct = correctAnswers.includes(key);
-              let className = "option";
-              if (submitted && correct) className += " correct";
-              else if (submitted && checked && !correct) className += " incorrect";
-              else if (checked) className += " chosen";
-              return (
-                <label className={className} key={key}>
-                  <input type={isMulti ? "checkbox" : "radio"} name="answer" checked={checked} disabled={submitted} onChange={() => choose(key)} />
-                  <span className="option-letter">{key}</span>
-                  <span className="option-text">{value}</span>
-                  {submitted && correct && <span className="status">Đúng</span>}
-                  {submitted && checked && !correct && <span className="status">Bạn chọn</span>}
-                </label>
-              );
-            })}
-          </div>
-
-          {!submitted ? (
-            <div className="quiz-actions">
-              <button className="primary" disabled={!selected.length} onClick={submitAnswer}>Nộp đáp án</button>
-              <button className="secondary-button" onClick={skipQuestion}>Skip câu này →</button>
-              {index === questionIds.length - 1 && <button className="secondary-button" onClick={() => setShowSummary(true)}>Xem tổng kết</button>}
-            </div>
-          ) : (
-            <div className="feedback">
-              <div className={`result ${isCorrect ? "success" : "fail"}`}>{isCorrect ? "Chính xác!" : "Chưa chính xác"}</div>
-              <p className="answer-line"><strong>Đáp án đúng:</strong> {correctAnswers.join(", ") || "Chưa có dữ liệu"}</p>
-              <h3>Giải thích</h3>
-              <div className="reason-list">
-                {Object.entries(currentQuestion).filter(([key]) => /^[A-Z]$/.test(key)).map(([key]) => (
-                  <div className="reason" key={key}><strong className={correctAnswers.includes(key) ? "reason-correct" : ""}>{key}{correctAnswers.includes(key) ? " — Đáp án đúng" : ""}</strong><p>{currentReason[key] || "Chưa có giải thích cho lựa chọn này."}</p></div>
-                ))}
-              </div>
-              <div className="quiz-actions">
-                {index < questionIds.length - 1 ? <button className="primary" onClick={nextQuestion}>Câu tiếp theo →</button> : <button className="primary" onClick={() => setShowSummary(true)}>Xem tổng kết</button>}
-                <button className="secondary-button" onClick={skipQuestion}>Bỏ qua / sang câu tiếp →</button>
-              </div>
-            </div>
-          )}
-        </section>
+        <QuizQuestion
+          participantName={participantName}
+          stats={stats}
+          questionIds={questionIds}
+          progress={progress}
+          index={index}
+          setIndex={setIndex}
+          currentQuestion={currentQuestion}
+          isMulti={isMulti}
+          selected={selected}
+          submitted={submitted}
+          correctAnswers={correctAnswers}
+          currentReason={currentReason}
+          isCorrect={isCorrect}
+          choose={choose}
+          submitAnswer={submitAnswer}
+          skipQuestion={skipQuestion}
+          nextQuestion={nextQuestion}
+          setShowSummary={setShowSummary}
+        />
       )}
+
       <footer>Tiến độ được lưu cục bộ trên trình duyệt. Đáp án và giải thích được tải từ các tệp JSON trong thư mục res.</footer>
     </main>
   );
